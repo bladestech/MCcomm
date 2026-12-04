@@ -84,6 +84,7 @@ public record BroadbandSettings(
     }
 
     public record Transit(double mbpsPerTier, int maxTier, long upkeepPerTier, long upgradeCost,
+                          double topMbps, long topCost, long topUpkeep,  // one last step above max-tier (0 = none)
                           double utilization, double peerBonus) {
     }
 
@@ -207,6 +208,9 @@ public record BroadbandSettings(
                 tr == null ? 5 : Math.clamp(tr.getInt("max-tier", 5), 1, 20),
                 tr == null ? 30 : Math.max(0, tr.getLong("upkeep-per-tier", 30)),
                 tr == null ? 400 : Math.max(0, tr.getLong("upgrade-cost", 400)),
+                tr == null ? 100000 : Math.max(0, tr.getDouble("top-tier.mbps", 100000)),
+                tr == null ? 20000 : Math.max(0, tr.getLong("top-tier.cost", 20000)),
+                tr == null ? 600 : Math.max(0, tr.getLong("top-tier.upkeep", 600)),
                 tr == null ? 0.2 : Math.clamp(tr.getDouble("utilization", 0.2), 0.01, 1),
                 tr == null ? 0.25 : Math.max(0, tr.getDouble("peer-bonus", 0.25)));
 

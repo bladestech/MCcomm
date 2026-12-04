@@ -157,11 +157,13 @@ public final class BroadbandMenu {
         if (!isp.carrierBacked()) {
             double cap = bb().transitCapacity(isp), demand = bb().transitDemand(isp);
             List<String> tl = new ArrayList<>();
-            tl.add("<gray>Tier: <white>" + isp.transitTier() + "<gray>/" + bb().cfg().transit().maxTier());
+            tl.add("<gray>Tier: <white>" + isp.transitTier() + "<gray>/" + bb().maxTransitTier() + (bb().topTransit(isp) ? " <aqua>(top step)" : ""));
             tl.add("<gray>Backbone: <white>" + Msg.speed(cap) + " <gray>· demand <white>" + Msg.speed(demand));
             tl.add(demand > cap ? "<red>Congested: every customer is slowed to " + Math.round(cap / demand * 100) + "%" : "<green>Keeping up");
-            if (isp.transitTier() < bb().cfg().transit().maxTier()) {
-                tl.add("<gray>Next tier: <white>" + (admin(p) ? "free (admin)" : money(bb().cfg().transit().upgradeCost() * isp.transitTier())) + " <gray>+ upkeep");
+            if (isp.transitTier() < bb().maxTransitTier()) {
+                boolean toTop = isp.transitTier() >= bb().cfg().transit().maxTier();
+                tl.add("<gray>Next " + (toTop ? "(top step, " + Msg.speed(bb().cfg().transit().topMbps()) + ")" : "tier") + ": <white>"
+                        + (admin(p) ? "free (admin)" : money(bb().transitUpgradeCost(isp))) + " <gray>+ upkeep");
                 tl.add("<yellow>Click to buy more transit");
             }
             m.set(20, Items.of(Material.IRON_BARS, "<aqua>Transit", tl), e -> {

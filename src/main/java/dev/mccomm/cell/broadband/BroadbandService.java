@@ -371,7 +371,7 @@ public final class BroadbandService {
     public long upkeepDue(Isp isp) {
         long sum = 0;
         for (Node n : store.nodesOf(isp.id())) sum += nodeUpkeep(n);
-        if (!isp.carrierBacked()) sum += (isp.transitTier() - 1L) * cfg().transit().upkeepPerTier();
+        if (!isp.carrierBacked()) sum += topTransit(isp) ? cfg().transit().topUpkeep() : (isp.transitTier() - 1L) * cfg().transit().upkeepPerTier();
         return sum;
     }
 
@@ -381,11 +381,29 @@ public final class BroadbandService {
 
     // ---- transit and peering
 
-    /** Backbone capacity in Mbps: the bought tiers, plus a bonus for every peer. */
+    /** The highest transit tier: max-tier, plus the 100 Gbit step on top when it is configured. */
+    public int maxTransitTier() {
+        return cfg().transit().maxTier() + (cfg().transit().topMbps() > 0 ? 1 : 0);
+    }
+
+    /** True if the ISP has bought the top step (100 Gbit by default). */
+    public boolean topTransit(Isp isp) {
+        return cfg().transit().topMbps() > 0 && isp.transitTier() > cfg().transit().maxTier();
+    }
+
+    /** What the next transit tier costs. */
+    public long transitUpgradeCost(Isp isp) {
+        return isp.transitTier() >= cfg().transit().maxTier() ? cfg().transit().topCost() : cfg().transit().upgradeCost() * isp.transitTier();
+    }
+
+    /** Backbone capacity in Mbps: the bought tiers (or the top step), plus a bonus for every peer. Never above the top step. */
     public double transitCapacity(Isp isp) {
         int peers = 0;
         for (String id : isp.peers()) if (store.isp(id) != null) peers++;
-        return cfg().transit().mbpsPerTier() * isp.transitTier() * (1 + cfg().transit().peerBonus() * peers) * networkFactor(isp);
+        var tr = cfg().transit();
+        double base = topTransit(isp) ? tr.topMbps() : tr.mbpsPerTier() * Math.min(isp.transitTier(), tr.maxTier());
+        double cap = base * (1 + tr.peerBonus() * peers) * networkFactor(isp);
+        return tr.topMbps() > 0 ? Math.min(cap, tr.topMbps()) : cap;
     }
 
     /** How well the ISP's network ops are funded, as a share of its backbone that works (1 = all of it). */
@@ -462,11 +480,11 @@ public final class BroadbandService {
 
     public boolean upgradeTransit(Player p, Isp isp) {
         if (!canManage(p, isp) || isp.carrierBacked()) return false;
-        if (isp.transitTier() >= cfg().transit().maxTier()) {
+        if (isp.transitTier() >= maxTransitTier()) {
             Msg.send(p, "<red>The ISP already buys the top transit tier.");
             return false;
         }
-        long cost = p.hasPermission("mccomm.admin") ? 0 : cfg().transit().upgradeCost() * isp.transitTier();
+        long cost = p.hasPermission("mccomm.admin") ? 0 : transitUpgradeCost(isp);
         if (isp.balance() < cost) {
             Msg.send(p, "<red>More transit costs <white><amt></white> and <isp> has <white><bal></white>.",
                     Msg.p("amt", money(cost)), Msg.p("isp", isp.name()), Msg.p("bal", money(isp.balance())));
@@ -1164,14 +1182,7 @@ public final class BroadbandService {
             Msg.send(p, "<red><isp> already has the maximum of <n> nodes.", Msg.p("isp", isp.name()), Msg.p("n", "" + max));
             return null;
         }
-        BlockKey key = BlockKey.of(sign);
-        for (Node n : store.nodesOf(isp.id())) {
-            if (n.tech() == tech && sameWorld(n.key(), key) && dist(n.key(), key) < cfg().nodeMinSpacing()) {
-                Msg.send(p, "<red>Too close to your node <white><n></white>: keep <white><d></white> blocks between nodes of the same technology.",
-                        Msg.p("n", n.name()), Msg.p("d", "" + cfg().nodeMinSpacing()));
-                return null;
-            }
-        }
+        BlockKey key = BlockKey.of(sign); // nodes can sit right next to each other: there is no spacing rule
         long cost = p.hasPermission("mccomm.admin") ? 0 : spec(tech).nodeCost();
         if (isp.balance() < cost) {
             Msg.send(p, "<red>A <t> node costs <white><amt></white> and <isp> has <white><bal></white>. Deposit into the ISP first.",
