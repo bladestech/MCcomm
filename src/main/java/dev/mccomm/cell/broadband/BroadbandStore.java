@@ -334,6 +334,7 @@ public final class BroadbandStore {
                     r.planId(s.getString("plan"));
                     r.tech(Technology.fromKey(s.getString("tech")));
                     r.nodeId(s.getInt("node", 0));
+                    r.pinnedNode(s.getInt("pinned-node", 0));
                     r.towerId(s.getInt("tower", 0));
                     r.installAt(s.getLong("install-at", 0));
                     r.nextBill(s.getLong("next-bill", 0));
@@ -535,6 +536,7 @@ public final class BroadbandStore {
             y.set(p + "plan", r.planId());
             y.set(p + "tech", r.tech() == null ? null : r.tech().key());
             y.set(p + "node", r.nodeId());
+            if (r.pinnedNode() != 0) y.set(p + "pinned-node", r.pinnedNode());
             y.set(p + "tower", r.towerId());
             y.set(p + "install-at", r.installAt());
             y.set(p + "next-bill", r.nextBill());

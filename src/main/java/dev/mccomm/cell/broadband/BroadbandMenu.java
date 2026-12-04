@@ -612,6 +612,32 @@ public final class BroadbandMenu {
             store().markDirty();
             router(p, r, STATUS, 0);
         });
+        if (r.subscribed() && r.tech() != null && r.tech().nodeBased()) {
+            List<Node> nodes = bb().nodesFor(r);
+            List<String> nl = new ArrayList<>();
+            nl.add("<gray>Which of the provider's nodes your line uses.");
+            nl.add((r.pinnedNode() == 0 ? "<green>▶ " : "<gray>  ") + "Automatic <dark_gray>(nearest working node with room)");
+            for (Node n : nodes) {
+                boolean on = n.id() == r.nodeId();
+                String state = n.faulted() ? "<red>fault" : Msg.speed(bb().nodeSpeed(r, n));
+                nl.add((r.pinnedNode() == n.id() ? "<green>▶ " : "<gray>  ") + "<white>" + Items.esc(n.name()) + " <dark_gray>· "
+                        + Math.round(bb().nodeDistance(r, n)) + " blocks · " + bb().users(n) + "/" + Math.round(bb().capacity(n)) + " · <gray>" + state
+                        + (on ? " <aqua>(in use)" : ""));
+            }
+            if (nodes.isEmpty()) nl.add("<red>No node of your provider reaches this home.");
+            nl.add("<dark_gray>Switching is free. If your choice faults or");
+            nl.add("<dark_gray>goes out of range, the line uses the best other one.");
+            nl.add("<yellow>Click to switch");
+            m.set(15, Items.of(Material.LIGHTNING_ROD, "<aqua>Node: <white>" + (r.pinnedNode() == 0 ? "Automatic" : nodeName(r.pinnedNode())), nl), e -> {
+                Frame.click(p);
+                List<Integer> order = new ArrayList<>();
+                order.add(0);
+                for (Node n : nodes) order.add(n.id());
+                int idx = order.indexOf(r.pinnedNode());
+                bb().pinNode(r, order.get((idx + 1) % order.size()));
+                router(p, r, STATUS, 0);
+            });
+        }
         m.set(24, Items.of(r.business() ? Material.GOLD_BLOCK : Material.OAK_DOOR, "<white>Site: " + (r.business() ? "<gold>Business" : "<green>Home"),
                 "<gray>Decides which plans you can order:", "<gray>home sites see residential plans,", "<gray>business sites see business plans.",
                 r.subscribed() ? "<dark_gray>Cancel your plan to change this." : "<yellow>Click to switch"), e -> {
@@ -679,6 +705,11 @@ public final class BroadbandMenu {
         });
         Frame.help(m, "Your router", "Pick a provider on the Providers tab.", "Computers and phones within reach of this sign",
                 "can use the connection. Walls in between cost range.", "Phones on your Wi-Fi use no mobile data.");
+    }
+
+    private String nodeName(int id) {
+        Node n = store().node(id);
+        return n == null ? "?" : Items.esc(n.name());
     }
 
     private record Offer(Isp isp, InternetPlan plan, Quote quote) {
