@@ -371,7 +371,7 @@ public final class BroadbandService {
     public long upkeepDue(Isp isp) {
         long sum = 0;
         for (Node n : store.nodesOf(isp.id())) sum += nodeUpkeep(n);
-        if (!isp.carrierBacked()) sum += (isp.transitTier() - 1L) * cfg().transit().upkeepPerTier();
+        if (!isp.carrierBacked()) sum += topTransit(isp) ? cfg().transit().topUpkeep() : (isp.transitTier() - 1L) * cfg().transit().upkeepPerTier();
         return sum;
     }
 
@@ -381,11 +381,29 @@ public final class BroadbandService {
 
     // ---- transit and peering
 
-    /** Backbone capacity in Mbps: the bought tiers, plus a bonus for every peer. */
+    /** The highest transit tier: max-tier, plus the 100 Gbit step on top when it is configured. */
+    public int maxTransitTier() {
+        return cfg().transit().maxTier() + (cfg().transit().topMbps() > 0 ? 1 : 0);
+    }
+
+    /** True if the ISP has bought the top step (100 Gbit by default). */
+    public boolean topTransit(Isp isp) {
+        return cfg().transit().topMbps() > 0 && isp.transitTier() > cfg().transit().maxTier();
+    }
+
+    /** What the next transit tier costs. */
+    public long transitUpgradeCost(Isp isp) {
+        return isp.transitTier() >= cfg().transit().maxTier() ? cfg().transit().topCost() : cfg().transit().upgradeCost() * isp.transitTier();
+    }
+
+    /** Backbone capacity in Mbps: the bought tiers (or the top step), plus a bonus for every peer. Never above the top step. */
     public double transitCapacity(Isp isp) {
         int peers = 0;
         for (String id : isp.peers()) if (store.isp(id) != null) peers++;
-        return cfg().transit().mbpsPerTier() * isp.transitTier() * (1 + cfg().transit().peerBonus() * peers) * networkFactor(isp);
+        var tr = cfg().transit();
+        double base = topTransit(isp) ? tr.topMbps() : tr.mbpsPerTier() * Math.min(isp.transitTier(), tr.maxTier());
+        double cap = base * (1 + tr.peerBonus() * peers) * networkFactor(isp);
+        return tr.topMbps() > 0 ? Math.min(cap, tr.topMbps()) : cap;
     }
 
     /** How well the ISP's network ops are funded, as a share of its backbone that works (1 = all of it). */
@@ -462,11 +480,11 @@ public final class BroadbandService {
 
     public boolean upgradeTransit(Player p, Isp isp) {
         if (!canManage(p, isp) || isp.carrierBacked()) return false;
-        if (isp.transitTier() >= cfg().transit().maxTier()) {
+        if (isp.transitTier() >= maxTransitTier()) {
             Msg.send(p, "<red>The ISP already buys the top transit tier.");
             return false;
         }
-        long cost = p.hasPermission("mccomm.admin") ? 0 : cfg().transit().upgradeCost() * isp.transitTier();
+        long cost = p.hasPermission("mccomm.admin") ? 0 : transitUpgradeCost(isp);
         if (isp.balance() < cost) {
             Msg.send(p, "<red>More transit costs <white><amt></white> and <isp> has <white><bal></white>.",
                     Msg.p("amt", money(cost)), Msg.p("isp", isp.name()), Msg.p("bal", money(isp.balance())));
@@ -620,6 +638,66 @@ public final class BroadbandService {
             }
         }
         return best;
+    }
+
+    // ---- choosing a node
+
+    /** True if this node can serve the router: the router's ISP and technology, in range, and working. */
+    private boolean canServe(Node n, Isp isp, Technology t, BlockKey where) {
+        if (n == null || !n.ispId().equals(isp.id()) || n.tech() != t || n.faulted() || !sameWorld(n.key(), where)) return false;
+        TechSpec s = spec(t);
+        return s.range() <= 0 || dist(n.key(), where) <= s.range();
+    }
+
+    /** The node a router should use: the one its owner chose while it can serve them, else the best one. */
+    public Node chooseNode(Isp isp, Technology t, Router r) {
+        Node pin = r.pinnedNode() == 0 ? null : store.node(r.pinnedNode());
+        return canServe(pin, isp, t, r.key()) ? pin : bestNode(isp, t, r.key());
+    }
+
+    /** The router's ISP's nodes of its technology that reach it (faulted ones included, for the picker), nearest first. */
+    public List<Node> nodesFor(Router r) {
+        List<Node> out = new ArrayList<>();
+        Isp isp = r.ispId() == null ? null : store.isp(r.ispId());
+        if (isp == null || r.tech() == null || !r.tech().nodeBased()) return out;
+        TechSpec s = spec(r.tech());
+        for (Node n : store.nodesOf(isp.id())) {
+            if (n.tech() != r.tech() || !sameWorld(n.key(), r.key())) continue;
+            if (s.range() > 0 && dist(n.key(), r.key()) > s.range()) continue;
+            out.add(n);
+        }
+        out.sort(Comparator.comparingDouble(n -> dist(n.key(), r.key())));
+        return out;
+    }
+
+    /** Distance from a node to the router, in blocks. */
+    public double nodeDistance(Router r, Node n) {
+        return dist(n.key(), r.key());
+    }
+
+    /** The speed this router would get from {@code n} right now (before Wi-Fi). */
+    public double nodeSpeed(Router r, Node n) {
+        Isp isp = r.ispId() == null ? null : store.isp(r.ispId());
+        InternetPlan t = isp == null ? null : termsOf(r, isp);
+        if (t == null || n.faulted() || !isp.paidUp()) return 0;
+        TechSpec s = spec(n.tech());
+        int sharing = users(n) + (r.nodeId() == n.id() ? 0 : 1);
+        double raw = s.maxMbps() * distanceFactor(s, dist(n.key(), r.key())) * share(n, Math.max(1, sharing), t) * weatherFactor(s, r.key()) * transitShare(isp);
+        return Math.min(raw, t.speedCapMbps());
+    }
+
+    /** Sets the node the router uses (0 = automatic) and switches to it now if it can. No extra cabling fee. */
+    public void pinNode(Router r, int nodeId) {
+        r.pinnedNode(nodeId);
+        Isp isp = r.ispId() == null ? null : store.isp(r.ispId());
+        if (isp != null && r.tech() != null && r.tech().nodeBased()) {
+            Node n = chooseNode(isp, r.tech(), r);
+            r.nodeId(n == null ? 0 : n.id());
+        }
+        store.markDirty();
+        rebuildUsers();
+        wifiCache.clear();
+        refresh(r);
     }
 
     /** The price the router's owner pays for a plan: the live price less any bundle discount. */
@@ -1164,14 +1242,7 @@ public final class BroadbandService {
             Msg.send(p, "<red><isp> already has the maximum of <n> nodes.", Msg.p("isp", isp.name()), Msg.p("n", "" + max));
             return null;
         }
-        BlockKey key = BlockKey.of(sign);
-        for (Node n : store.nodesOf(isp.id())) {
-            if (n.tech() == tech && sameWorld(n.key(), key) && dist(n.key(), key) < cfg().nodeMinSpacing()) {
-                Msg.send(p, "<red>Too close to your node <white><n></white>: keep <white><d></white> blocks between nodes of the same technology.",
-                        Msg.p("n", n.name()), Msg.p("d", "" + cfg().nodeMinSpacing()));
-                return null;
-            }
-        }
+        BlockKey key = BlockKey.of(sign); // nodes can sit right next to each other: there is no spacing rule
         long cost = p.hasPermission("mccomm.admin") ? 0 : spec(tech).nodeCost();
         if (isp.balance() < cost) {
             Msg.send(p, "<red>A <t> node costs <white><amt></white> and <isp> has <white><bal></white>. Deposit into the ISP first.",
@@ -1465,12 +1536,14 @@ public final class BroadbandService {
         if (cost > 0) charge(p.getUniqueId(), isp, cost, plan.name() + (switching ? "" : " (install + first period)"));
         long now = System.currentTimeMillis();
         long delay = switching ? 0 : cfg().installDelaySeconds() * 1000L;
+        if (r.pinnedNode() != 0 && !isp.id().equals(r.ispId())) r.pinnedNode(0); // a choice made for another provider
         r.ispId(isp.id());
         r.planId(plan.id());
         r.tech(plan.tech());
         r.terms(plan.copy());
         r.dataLeftMB(plan.unlimited() ? 0 : plan.dataMB());
-        r.nodeId(q.node() == null ? 0 : q.node().id());
+        Node chosen = q.node() == null ? null : chooseNode(isp, plan.tech(), r);
+        r.nodeId(chosen == null ? (q.node() == null ? 0 : q.node().id()) : chosen.id());
         r.towerId(q.tower() == null ? 0 : q.tower().id());
         r.nextBill(now + plan.periodMillis());
         r.warned(false);
@@ -1652,8 +1725,10 @@ public final class BroadbandService {
         // Re-bind to a working node if ours is gone, faulted, or the ISP rebuilt.
         if (live.tech() != Technology.FIXED_WIRELESS) {
             Node node = store.node(r.nodeId());
-            if (node == null || node.tech() != live.tech() || !node.ispId().equals(isp.id()) || node.faulted()) {
-                Node better = bestNode(isp, live.tech(), r.key());
+            Node pin = r.pinnedNode() == 0 ? null : store.node(r.pinnedNode());
+            boolean wantPin = pin != null && pin != node && canServe(pin, isp, live.tech(), r.key());
+            if (wantPin || node == null || node.tech() != live.tech() || !node.ispId().equals(isp.id()) || node.faulted()) {
+                Node better = chooseNode(isp, live.tech(), r);
                 if (better != null || node == null) {
                     r.nodeId(better == null ? 0 : better.id());
                     store.markDirty();

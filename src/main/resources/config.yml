@@ -378,6 +378,12 @@ broadband:
     max-tier: 5
     upkeep-per-tier: 30         # per upkeep period, for each tier above the first
     upgrade-cost: 400           # times the current tier
+    # One last step above max-tier: the backbone jumps straight to this (100 Gbit), peering
+    # included, for a one-off cost and a flat upkeep. mbps: 0 = no top step.
+    top-tier:
+      mbps: 100000
+      cost: 20000
+      upkeep: 600               # per upkeep period, instead of the per-tier upkeep
     utilization: 0.2            # share of plan speed customers use at once
     peer-bonus: 0.25            # +25% backbone for each peering ISP
 

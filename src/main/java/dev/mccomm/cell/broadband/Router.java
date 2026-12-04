@@ -32,6 +32,7 @@ public final class Router implements Device {
     private String planId;
     private Technology tech;      // technology of the current plan, kept in case the plan is deleted
     private int nodeId;           // the node serving this home (0 = none found yet)
+    private int pinnedNode;       // the node the owner chose (0 = the best one automatically)
     private long installAt;       // when the technician finishes (epoch ms)
     private long nextBill;        // next renewal (epoch ms)
     private long suspendedSince;
@@ -68,6 +69,8 @@ public final class Router implements Device {
     public void tech(Technology t) { this.tech = t; }
     public int nodeId() { return nodeId; }
     public void nodeId(int n) { this.nodeId = n; }
+    public int pinnedNode() { return pinnedNode; }
+    public void pinnedNode(int n) { this.pinnedNode = n; }
     public long installAt() { return installAt; }
     public void installAt(long t) { this.installAt = t; }
     public long nextBill() { return nextBill; }
@@ -101,6 +104,7 @@ public final class Router implements Device {
         tech = null;
         nodeId = 0;
         towerId = 0;
+        pinnedNode = 0;
         terms = null;
         dataLeftMB = 0;
         installAt = 0;

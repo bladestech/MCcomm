@@ -30,7 +30,7 @@ The node is paid from the ISP's balance. Names are unique within the ISP.
 | Upkeep per day | 3 cr | 6 | 12 | 10 |
 
 !!! note
-    These are the defaults; the server owner can change them. Nodes of the same technology must be 16 blocks apart.
+    These are the defaults; the server owner can change them. Nodes can be built right next to each other.
 
 Right-click a node (or open `/isp` → **Network**) to see its load, **upgrade its tier** (more customers at full speed, more upkeep), rename or take it down.
 
@@ -77,7 +77,7 @@ Nodes break down now and then (more in storms; copper and coax suffer most). A f
 
 ## Transit and peering
 
-Your customers share the ISP's **backbone** (transit): 5,000 Mbps per tier. If what customers pull at once (plan speeds, about 20%) goes over it, **every customer slows down** in proportion. Underfunded [network ops](#operations) shrink the backbone you can use, down to 60%. Buy more in the ISP menu (`/isp transit`); every tier above the first adds daily upkeep.
+Your customers share the ISP's **backbone** (transit): 5,000 Mbps per tier, up to 5 tiers (25 Gbit). After that, one **top step** takes the backbone straight to **100 Gbit** (20,000 credits, 600 upkeep a period instead of the per-tier upkeep). Peering can't push it past 100 Gbit. If what customers pull at once (plan speeds, about 20%) goes over it, **every customer slows down** in proportion. Underfunded [network ops](#operations) shrink the backbone you can use, down to 60%. Buy more in the ISP menu (`/isp transit`); every tier above the first adds daily upkeep.
 
 **Peering** shares backbone with another ISP (+25% for each peer): `/isp peer offer <isp>`, then they `/isp peer accept <isp>`; `/isp peer end <isp>` stops it.
 
